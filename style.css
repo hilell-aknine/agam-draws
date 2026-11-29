@@ -198,3 +198,11 @@ svg { display: block; }
 @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
 @keyframes spin-pop { 0% { transform: scale(0) rotate(-180deg); } 70% { transform: scale(1.3) rotate(10deg); } 100% { transform: scale(1) rotate(0); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }
+
+/* מהזיכרון: הציור שהעתיקה מוצג קטן בפינה, והרמז מופיע ונעלם */
+#stage img.ref-img {
+  position: absolute; top: 10px; inset-inline-start: 10px; width: 19%; height: auto;
+  border: 3px solid #E4D9F7; border-radius: 14px; background: #fff; opacity: .9; pointer-events: none;
+}
+.g-hint { animation: hint-fade 3s ease-out forwards; }
+@keyframes hint-fade { 0%, 55% { opacity: .9; } 100% { opacity: 0; } }

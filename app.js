@@ -310,7 +310,8 @@
   }
 
   // ---------- זרימת שיעור ----------
-  let runId = 0, L = null, stepIdx = 0, phase = '';
+  let runId = 0, L = null, stepIdx = 0, phase = '', dotIdx = 0;
+  const refImg = $('#refImg');
   const caption = (t) => { $('#caption').textContent = t.replace(/[֑-ׇ]/g, ''); };
   const talking = (on) => $('#talker').classList.toggle('talking', on);
   $('#talker').innerHTML = mascotSVG();
@@ -328,19 +329,21 @@
     updateDone();
   }
   function updateDone() {
-    const ok = inputEnabled && (phase === 'color' || strokes.length > stepStrokeStart);
+    const ok = inputEnabled && (phase === 'color' || phase === 'mine' || strokes.length > stepStrokeStart);
     $('#btnDone').disabled = !ok;
   }
   function renderDots() {
-    const n = L.free ? 0 : L.steps.length + 1;
+    // נקודה לכל שלב העתקה, נקודה לכל שלב מהזיכרון, ונקודה ל"הגרסה שלי"
+    const n = L.free ? 0 : L.steps.length * 2 + 1;
     $('#stepDots').innerHTML = Array.from({ length: n }, (_, i) =>
-      `<i class="${i < stepIdx ? 'on' : i === stepIdx && phase !== 'intro' ? 'now' : ''}"></i>`).join('');
+      `<i class="${i < dotIdx ? 'on' : i === dotIdx && phase !== 'intro' && phase !== 'memintro' ? 'now' : ''}"></i>`).join('');
   }
 
   async function startLesson(lesson) {
     const run = ++runId;
-    L = lesson; stepIdx = 0; phase = 'intro';
+    L = lesson; stepIdx = 0; dotIdx = 0; phase = 'intro';
     strokes = []; redraw(); guideNow.innerHTML = ''; pen.style.display = 'none';
+    refImg.hidden = true;
     setTool('thin', COLORS[0]);
     $('#lessonTitle').textContent = lesson.title;
     show('lesson'); renderDots(); setInput(false);
@@ -351,9 +354,9 @@
   }
 
   async function goStep(i, run) {
-    stepIdx = i;
+    stepIdx = i; dotIdx = i;
     const step = L.steps[i];
-    if (!step) return goColor(run);
+    if (!step) return goMemory(run);
     phase = 'step'; renderDots(); setInput(false);
     const talk = say(`${L.id}_s${i + 1}`, step.say, run);
     await demo(step, run);
@@ -362,13 +365,48 @@
     await talk;
   }
 
-  function goColor(run) {
-    phase = 'color'; stepIdx = L.steps.length; renderDots();
+  // מהזיכרון: דף ריק, הציור שהעתיקה מוצג קטן בפינה, ועפרונית רק אומרת מה לצייר
+  async function goMemory(run) {
+    phase = 'memintro'; dotIdx = L.steps.length; renderDots(); setInput(false);
     guideNow.innerHTML = '';
-    setTool('thick', '#FFC93C');
+    refImg.src = composite(true);
+    strokes = []; redraw();
+    setTool('thin', COLORS[0]);
+    refImg.hidden = false;
+    await say(`${L.id}_mem`, L.memIntro, run);
+    if (run === runId) goMem(0, run);
+  }
+
+  async function goMem(i, run) {
+    stepIdx = i; dotIdx = L.steps.length + i;
+    const step = L.steps[i];
+    if (!step) return goMine(run);
+    phase = 'mem'; renderDots();
+    guideNow.innerHTML = '';
+    setInput(true);
+    await say(`${L.id}_m${i + 1}`, step.mem, run);
+  }
+
+  // רמז: הקו המנוקד של השלב מופיע לרגע ונעלם
+  function flashHint(step) {
+    guideNow.innerHTML = '';
+    for (const p of step.paths.map(norm)) {
+      const el = document.createElementNS(NS, 'path');
+      el.setAttribute('d', p.d);
+      el.setAttribute('class', `g-trace g-hint${p.dot ? ' g-dot' : ''}`);
+      guideNow.appendChild(el);
+    }
+  }
+
+  // הגרסה שלי: מוסיפה משהו משלה לציור שציירה מהזיכרון, וצובעת
+  function goMine(run) {
+    phase = 'mine'; dotIdx = L.steps.length * 2; renderDots();
+    guideNow.innerHTML = '';
+    refImg.hidden = true;
+    setTool('thin', COLORS[0]);
     $('#palette').classList.remove('pulse'); void $('#palette').offsetWidth; $('#palette').classList.add('pulse');
     setInput(true);
-    say(`${L.id}_color`, L.color, run);
+    say(`${L.id}_mine`, L.mine, run);
   }
 
   $('#btnDone').addEventListener('click', async () => {
@@ -380,7 +418,11 @@
       const n = 1 + Math.floor(Math.random() * 6);
       await say(`praise_${n}`, COMMON[`praise_${n}`], run);
       if (run === runId) goStep(stepIdx + 1, run);
-    } else if (phase === 'color') {
+    } else if (phase === 'mem') {
+      const n = 1 + Math.floor(Math.random() * 6);
+      await say(`praise_${n}`, COMMON[`praise_${n}`], run);
+      if (run === runId) goMem(stepIdx + 1, run);
+    } else if (phase === 'color' || phase === 'mine') {
       finishLesson(run);
     }
   });
@@ -392,6 +434,12 @@
       const step = L.steps[stepIdx];
       say(`${L.id}_s${stepIdx + 1}`, step.say, run);
       demo(step, run).then(() => { if (run === runId) setInput(true); });
+    } else if (phase === 'mem') {
+      const step = L.steps[stepIdx];
+      flashHint(step);
+      say(`${L.id}_m${stepIdx + 1}`, step.mem, run);
+    } else if (phase === 'mine') {
+      say(`${L.id}_mine`, L.mine, run);
     } else if (phase === 'color') {
       say(`${L.id}_${L.free ? 'intro' : 'color'}`, L.free ? L.intro : L.color, run);
     }
@@ -401,22 +449,23 @@
   function goHome() {
     runId++; stopSpeech(); talking(false);
     $('#celebrate').hidden = true;
+    refImg.hidden = true;
     renderHome(); show('home');
   }
 
   // ---------- סיום וחגיגה ----------
-  function composite() {
+  function composite(linesOnly) {
     const c = document.createElement('canvas');
     c.width = W; c.height = H;
     const x = c.getContext('2d');
     x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
-    x.drawImage(colorCv, 0, 0, W, H);
+    if (!linesOnly) x.drawImage(colorCv, 0, 0, W, H);
     x.drawImage(lineCv, 0, 0, W, H);
     return c.toDataURL('image/jpeg', 0.86);
   }
 
   async function finishLesson(run) {
-    phase = 'done'; stepIdx = L.free ? 0 : L.steps.length + 1; renderDots();
+    phase = 'done'; dotIdx = L.free ? 0 : L.steps.length * 2 + 1; renderDots();
     const img = composite(), id = Date.now();
     gallery.add({ id, lessonId: L.id, title: L.title, img });
     resetSaveBtn($('#btnSaveCelebrate'));
